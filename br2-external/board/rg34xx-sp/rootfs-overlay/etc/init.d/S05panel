@@ -1,0 +1,16 @@
+#!/bin/sh
+# Load panel-mipi driver after rootfs mount so request_firmware() finds
+# /lib/firmware/panels/anbernic,rg34xx-sp[-v2]-panel.panel and brings up sun4i-drm + fb0.
+
+case "$1" in
+  start)
+    modprobe panel-mipi >/dev/null 2>&1 || true
+    i=0
+    while [ "$i" -lt 20 ]; do
+      [ -c /dev/fb0 ] && break
+      usleep 100000 2>/dev/null || sleep 1
+      i=$((i + 1))
+    done
+    ;;
+esac
+exit 0

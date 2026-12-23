@@ -1,2 +1,2 @@
-# Include custom packages (RetroArch, libretro cores, etc.) added under package/
-include $(sort $(wildcard $(BR2_EXTERNAL_RG35XX_PRO_PATH)/package/*/*.mk))
+# Include custom packages (RetroArch, libretro cores, launcher, etc.) added under package/
+include $(sort $(wildcard $(BR2_EXTERNAL_RG34XXSP_PATH)/package/*/*.mk))

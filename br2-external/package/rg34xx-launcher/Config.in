@@ -1,0 +1,7 @@
+config BR2_PACKAGE_RG34XX_LAUNCHER
+	bool "rg34xx-launcher"
+	help
+	  Minimal gamepad-driven boot app launcher and unified input/lid/power
+	  daemon for the Anbernic RG34XXSP.
+	  Lets you choose between RetroArch, DraStic (NDS), hardware tests,
+	  settings, system info, reboot, and power off using the D-pad and buttons.

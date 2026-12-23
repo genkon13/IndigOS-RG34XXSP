@@ -1,0 +1,10 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * Anbernic RG34XXSP (LPDDR4 1.1V, v1 720x480 3:2 panel)
+ */
+
+#include "sun50i-h700-anbernic-rg34xx-sp-common.dtsi"
+
+&panel {
+	compatible = "anbernic,rg34xx-sp-panel", "panel-mipi-dpi-spi";
+};

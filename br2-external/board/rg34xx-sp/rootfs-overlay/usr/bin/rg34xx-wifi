@@ -1,0 +1,130 @@
+#!/bin/sh
+# On-demand Wi-Fi + SSH/SFTP manager for IndigOS (Anbernic RG34XXSP)
+# Reads one or more SSID / Password pairs from /roms/wifi.txt (auto-connects to whichever is in range)
+
+WIFI_FILE="/roms/wifi.txt"
+WPA_CONF="/tmp/wpa_supplicant.conf"
+
+get_ip() {
+  ip -4 addr show wlan0 2>/dev/null | awk '/inet / {print $2}' | cut -d/ -f1 | head -n 1
+}
+
+case "$1" in
+  on)
+    if ! ip link show wlan0 >/dev/null 2>&1; then
+      modprobe rtw88_8821cs 2>/dev/null || true
+      sleep 1
+    fi
+    if ! ip link show wlan0 >/dev/null 2>&1; then
+      echo "ERROR: wlan0 interface not found! Check /roms/boot.log for rtw88."
+      exit 1
+    fi
+
+    if [ ! -f "$WIFI_FILE" ]; then
+      echo "ERROR: $WIFI_FILE not found!"
+      echo "Put your Wi-Fi Name on line 1 and Password on line 2 of /roms/wifi.txt."
+      exit 1
+    fi
+
+    # Read SSID / Password pairs (ignore blank lines, # comments, and Windows CR)
+    TMP_LINES="/tmp/wifi_lines.tmp"
+    tr -d '\r' < "$WIFI_FILE" | grep -v '^[[:space:]]*#' | grep -v '^[[:space:]]*$' > "$TMP_LINES"
+    : > "$WPA_CONF"
+    chmod 600 "$WPA_CONF"
+    COUNT=0
+    CUR_SSID=""
+    while IFS= read -r line || [ -n "$line" ]; do
+      if [ -z "$CUR_SSID" ]; then
+        CUR_SSID="$line"
+      else
+        if [ "$CUR_SSID" != "YOUR_WIFI_NAME" ]; then
+          ESC_SSID=$(printf '%s' "$CUR_SSID" | sed 's/\\/\\\\/g; s/"/\\"/g')
+          ESC_PASS=$(printf '%s' "$line" | sed 's/\\/\\\\/g; s/"/\\"/g')
+          {
+            printf 'network={\n'
+            printf '    ssid="%s"\n' "$ESC_SSID"
+            printf '    psk="%s"\n' "$ESC_PASS"
+            printf '    key_mgmt=WPA-PSK SAE\n'
+            printf '    ieee80211w=1\n'
+            printf '}\n'
+          } >> "$WPA_CONF"
+          COUNT=$((COUNT + 1))
+        fi
+        CUR_SSID=""
+      fi
+    done < "$TMP_LINES"
+    rm -f "$TMP_LINES"
+
+    if [ "$COUNT" -eq 0 ]; then
+      echo "Please edit /roms/wifi.txt on your PC first:"
+      echo "  Line 1: Your Wi-Fi Network Name (SSID)"
+      echo "  Line 2: Your Wi-Fi Password"
+      echo "  (You can add more SSID/Password pairs underneath!)"
+      exit 1
+    fi
+
+    echo "Bringing up wlan0 (scanning $COUNT saved network(s))..."
+    killall wpa_supplicant udhcpc sshd 2>/dev/null || true
+    ip link set wlan0 up
+
+    wpa_supplicant -B -i wlan0 -c "$WPA_CONF" >/tmp/wifi.log 2>&1
+    sleep 3
+    echo "Requesting IP address via DHCP..."
+    udhcpc -i wlan0 -n -q -t 12 >/tmp/dhcp.log 2>&1 || true
+
+    IP=$(get_ip)
+    if [ -z "$IP" ]; then
+      echo "Could not get an IP address. Check SSID/password in /roms/wifi.txt."
+      echo "(Debug logs saved to /roms/wifi.log)"
+      cp /tmp/wifi.log /roms/wifi.log 2>/dev/null || true
+      exit 1
+    fi
+
+    # Persist SSH host keys on /roms/config/ssh/ across rootfs updates.
+    # Copy onto ext4 (/etc/ssh) with strict 0600 perms since FAT32 doesn't enforce Unix modes.
+    mkdir -p /var/empty /etc/ssh /roms/config/ssh
+    if [ ! -f /etc/ssh/ssh_host_ed25519_key ]; then
+      if [ -f /roms/config/ssh/ssh_host_ed25519_key ]; then
+        cp /roms/config/ssh/ssh_host_* /etc/ssh/ 2>/dev/null || true
+        chmod 600 /etc/ssh/ssh_host_*_key 2>/dev/null || true
+        chmod 644 /etc/ssh/ssh_host_*.pub 2>/dev/null || true
+      else
+        echo "Generating SSH host keys (one-time)..."
+        ssh-keygen -A >/dev/null 2>&1
+        cp /etc/ssh/ssh_host_* /roms/config/ssh/ 2>/dev/null || true
+        sync
+      fi
+    elif [ ! -f /roms/config/ssh/ssh_host_ed25519_key ]; then
+      cp /etc/ssh/ssh_host_* /roms/config/ssh/ 2>/dev/null || true
+      sync
+    fi
+    /usr/sbin/sshd
+
+    echo ""
+    echo "Wi-Fi & SSH/SFTP are ON!"
+    echo "  IP Address : $IP"
+    echo "  SSH        : ssh root@$IP"
+    echo "  SFTP (GUI) : sftp://root@$IP/roms"
+    echo "  Password   : rg34xx"
+    ;;
+  off)
+    echo "Stopping SSH/SFTP and powering down Wi-Fi..."
+    killall sshd wpa_supplicant udhcpc 2>/dev/null || true
+    ip addr flush dev wlan0 2>/dev/null || true
+    ip link set wlan0 down 2>/dev/null || true
+    rmmod rtw88_8821cs 2>/dev/null || true
+    echo "Wi-Fi & SSH/SFTP are OFF (0 battery draw)."
+    ;;
+  status)
+    IP=$(get_ip)
+    if [ -n "$IP" ] && pidof sshd >/dev/null 2>&1; then
+      echo "ON ($IP)"
+    else
+      echo "OFF"
+    fi
+    ;;
+  *)
+    echo "Usage: $0 {on|off|status}"
+    exit 1
+    ;;
+esac

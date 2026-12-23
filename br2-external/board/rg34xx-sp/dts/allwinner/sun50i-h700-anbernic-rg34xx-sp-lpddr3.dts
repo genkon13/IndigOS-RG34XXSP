@@ -1,0 +1,12 @@
+// SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+/*
+ * Anbernic RG34XXSP (revised LPDDR3 1.2V, v1 720x480 3:2 panel)
+ */
+
+#include "sun50i-h700-anbernic-rg34xx-sp.dts"
+
+/* CRITICAL for revised LPDDR3 RG34XXSP: keep vdd-dram at 1.2V */
+&reg_dcdc3 {
+	regulator-min-microvolt = <1200000>;
+	regulator-max-microvolt = <1200000>;
+};
