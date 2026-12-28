@@ -4,7 +4,9 @@
 
 Ships as **two ready-to-flash builds** — one for **2 GB LPDDR4 (1.1 V)** units and one for **1 GB LPDDR3 (1.2 V)** revised units — with **automatic v1 / v2 LCD panel detection via the hardware `PE6` strap** in U-Boot (plus manual `/override.dtb` fallback).
 
-Boots straight into a lightweight custom framebuffer launcher with clean RetroArch (Ozone UI), **18 pre-tuned libretro cores**, clamshell Hall-sensor lid sleep/wake, live accent themes, optional Online Core Downloader, and optional standalone DraStic support — no heavy desktop environments, no bloat, and zero background Wi-Fi drain.
+Starts with a graphical boot splash and live loading bar, then drops straight into a lightweight custom framebuffer launcher with a built-in **Game Browser**, **Favorites**, **Per-Game Core Picker**, **5-game Quick Resume**, **CPU Power Profiles**, **One-Click Backups**, **Custom RTC + Optional Wi-Fi NTP Sync**, clamshell Hall-sensor lid sleep/wake, live accent themes, clean RetroArch (Ozone UI), **18 pre-tuned libretro cores**, optional Online Core Downloader, and optional standalone DraStic support — no heavy desktop environments, no bloat, and zero background Wi-Fi drain.
+
+> **Linux tinkerer or developer?** See **[TECHNICAL.md](TECHNICAL.md)** for full architecture notes and **[CHANGELOG.md](CHANGELOG.md)** for every RG34XXSP-specific port change.
 
 ---
 
@@ -23,13 +25,26 @@ Anbernic shipped two DRAM variants of the RG34XXSP. Each build **automatically d
 
 ---
 
+## Highlights (IndigOS v1.2)
+
+- **5 Built-In Boot Splashes + Custom Photo + Live Loading Bar:** Displays a theme-matched progress bar (`15%` → `100%`) during boot. Choose from 5 built-in splashes (**Retro Pixel** default, **Minimal Modern**, **Dystopian Glow**, **90s Console Emblem**, **Cosmic Indigo Prism**), preview fullscreen in Settings, or place your own `720×480` 3:2 image at `/roms/config/boot.jpg` (or `boot.png`).
+- **Built-In Game Browser, Favorites & Per-Game Core Picker:** Browse `/roms/<System>/` directly from the launcher — press `A` to play, `X` to pick/save a per-game emulator core (including buildbot-downloaded cores), `Y` to toggle `* Favorites`, and `L1 / R1` to jump pages.
+- **Quick-Resume Switcher (Last 5 Games):** Press `Left / Right` on the main menu's **Resume** row to cycle through your last 5 played RetroArch/DraStic games.
+- **CPU Power Profiles:** Switch live in Settings between **Battery Saver** (1.00 GHz max), **Balanced** (default 1.42 GHz `schedutil`), and **Performance** (1.51 GHz Turbo).
+- **One-Click Save & Config Backups:** Archive saves, save states, configs, playlists, and `wifi.txt` into timestamped `.tar.gz` backups under `/roms/backups/`.
+- **Custom Date & Time (PCF8563 RTC + Optional Wi-Fi NTP Sync):** Set any date/time directly on the device (persisted to the RG34XXSP's external `PCF8563` RTC + `/roms/config/saved_time`). Wi-Fi never overwrites your custom clock automatically — press `X` anytime to sync via NTP with your chosen UTC offset.
+- **Built-In Controls & Custom Splash Guide:** 2-page quick reference right inside **Settings, Themes & System**.
+- **RetroArch UI & Cold-Boot Polish:** Tuned Ozone notification widget sizing and translucency (`0003-gfx-widgets-handheld-sizing-and-translucency.patch`) plus cold-boot `udevadm` input settle in `S92rg34xx-pad`.
+
+---
+
 ## Core Stack
 - **Bootloader:** Mainline U-Boot `2026.01` + ARM Trusted Firmware `v2.12.0`
   - Dedicated LPDDR4 (1.1 V) and LPDDR3 (1.2 V) SPL builds
   - Automatic v1 / v2 panel DTB selection via `PI14` reset pulse + `PE6` pull-up strap (`CONFIG_ANBERNIC_RG34XXSP_DT_SELECTION`) + `/override.dtb` manual override
   - AXP717 charge-only boot support + TF1 (`mmc0`) & TF2 (`mmc2`) support
 - **Kernel:** Mainline Linux `7.3.5` + open-source H700 patches
-  - All 4 ARM Cortex-A53 cores up to 1.5 GHz (`schedutil`)
+  - All 4 ARM Cortex-A53 cores up to 1.51 GHz (selectable `battery` / `balanced` / `performance` profiles)
   - Generic MIPI-DPI/SPI panel driver (`panel-mipi` module loaded early via `S05panel`) with verified RG34XXSP v1 & v2 720×480 3:2 panel firmware blobs + LCD0 suspend pad release (`PD0`–`PD27` `io_disabled`)
   - Open-source Mesa Panfrost GPU driver (OpenGL ES 3.1, direct KMS/DRM/GBM)
   - Clamshell Hall magnetic lid switch (`PE7` / `SW_LID`, `s2idle` sleep on close + kernel wake on open) and external `PCF8563` RTC (`0x51`)
@@ -39,10 +54,10 @@ Anbernic shipped two DRAM variants of the RG34XXSP. Each build **automatically d
   - Realtek `RTL8821CS` SDIO Wi-Fi module (loaded on demand)
   - 512 MB LZ4 zram swap + automatic FAT32 `fsck` on boot
 - **Userspace:** Minimal Buildroot `2026.02.3` LTS (BusyBox + glibc + eudev, 512 MB ext4 rootfs)
-- **Launcher & Daemon:** Custom C framebuffer launcher (`rg34xx-launcher`) + unified dual-analog gamepad / lid / volume / PWM brightness / sleep & power daemon (`rg34xx-pad`)
-- **RetroArch:** `v1.22.2` (720×480 / 3:2 configured) with patched `udev_joypad.c` (`SYN_DROPPED` recovery) + patched `drm_ctx.c` (GBM fast-forward fix) + HTTPS Online Updater (`mbedTLS`)
+- **Launcher, Splash & Daemon:** Custom C framebuffer launcher (`rg34xx-launcher`), zero-dependency `/dev/fb0` boot splash renderer (`rg34xx-splash`), and unified dual-analog gamepad / lid / volume / PWM brightness / sleep & power daemon (`rg34xx-pad`)
+- **RetroArch:** `v1.22.2` (720×480 / 3:2 configured) with patched `udev_joypad.c` (`SYN_DROPPED` recovery) + patched `drm_ctx.c` (GBM fast-forward fix) + handheld widget sizing/translucency patch + HTTPS Online Updater (`mbedTLS`)
 
-See [`CHANGELOG.md`](CHANGELOG.md) for a complete list of every change made for the Anbernic RG34XXSP port.
+See [`TECHNICAL.md`](TECHNICAL.md) for the full technical architecture reference and [`CHANGELOG.md`](CHANGELOG.md) for a complete list of every change made for the Anbernic RG34XXSP port.
 
 ---
 
@@ -67,10 +82,12 @@ See [`CHANGELOG.md`](CHANGELOG.md) for a complete list of every change made for 
 | Context | Input | Action |
 | :--- | :--- | :--- |
 | **Launcher** | D-Pad / Left Stick | Navigate |
-| **Launcher** | A / Start | Launch / Confirm |
-| **Launcher** | Left / Right | Cycle Themes / Settings / Flip System Info Pages |
-| **Launcher** | B | Back |
-| **Global** | `Close Lid` / `Open Lid` | Sleep / Wake (`s2idle`, toggleable in **Settings & Themes**) |
+| **Launcher** | `A` / `Start` | Launch / Confirm / Preview Boot Splash |
+| **Launcher** | `Left` / `Right` | Cycle Last 5 Games, Themes, Splashes, CPU Profile, or Pages |
+| **Launcher** | `B` | Back |
+| **Game Browser** | `A` / `X` / `Y` | Launch Game / Pick Core / Toggle Favorite (`*`) |
+| **Game Browser** | `L1` / `R1` | Jump Page Up / Down |
+| **Global** | `Close Lid` / `Open Lid` | Sleep / Wake (`s2idle`, toggleable in **Settings, Themes & System**) |
 | **Global** | `Vol+` / `Vol-` | Speaker volume (persisted) |
 | **Global** | `Menu + Vol+` / `Vol-` | Hardware PWM brightness (persisted) |
 | **Global** | `Power` (quick tap) | Sleep / Wake (`s2idle`) |
@@ -86,12 +103,13 @@ See [`CHANGELOG.md`](CHANGELOG.md) for a complete list of every change made for 
 ## First-Time Setup (Prebuilt Image)
 1. **Flash:** Download the image matching your unit's RAM (`indigos-rg34xxsp-v1.2-lpddr4.img.gz` or `indigos-rg34xxsp-v1.2-lpddr3.img.gz`) from GitHub Releases and write it to a microSD card (TF1) using BalenaEtcher, Raspberry Pi Imager, Rufus, or `dd`.
 2. **Expand `ROMS` Partition (Important!):** Partition 3 (`ROMS`, FAT32) ships at 64 MB to keep downloads small. Expand partition 3 to fill your SD card before copying games. *(Two-card setup: a FAT32 card in TF2 with partition 3 is automatically preferred if present.)*
-3. **First Boot:** Automatically creates `/NES`, `/SNES`, `/Genesis`, `/PCE`, `/Dreamcast`, `/GB`, `/GBC`, `/GBA`, `/NDS`, `/PS1`, `/N64`, `/PSP`, `/GameCube`, `/system`, `/saves`, `/states`, and `/config` on `ROMS`.
+3. **First Boot:** Automatically creates `/NES`, `/SNES`, `/Genesis`, `/PCE`, `/Dreamcast`, `/GB`, `/GBC`, `/GBA`, `/NDS`, `/PS1`, `/N64`, `/PSP`, `/GameCube`, `/system`, `/saves`, `/states`, `/playlists`, and `/config` on `ROMS`.
 4. **Add Your Own ROMs & BIOS:** Copy legally owned ROMs to their system folders and BIOS files to `/system` (Linux is case-sensitive).
-5. **Optional - Online Core Downloader:** Toggle Wi-Fi ON in the launcher, open **RetroArch -> Online Updater -> Update Core Info Files**, then open **Core Downloader**. *(All 18 built-in IndigOS cores are locked via `.lck` so they cannot be overwritten.)*
-6. **Optional - Standalone DraStic:** Drop your own `aarch64` DraStic files into `/roms/drastic/` (so `/roms/drastic/drastic` exists).
-7. **Optional - Multi-Network Wi-Fi & SSH/SFTP:** Edit `wifi.txt` in the root of `ROMS` with one or more `SSID` + `Password` pairs, then toggle **Wi-Fi & SSH/SFTP** in the launcher. Default root password: `rg34xx` (change anytime via `passwd`).
-8. **Battery & Charging Tip:** Recharge with a standard **5V/2A** charger (avoid USB-C PD fast chargers).
+5. **Optional - Custom Boot Splash:** Copy any `720×480` 3:2 image (under ~2 MB; keep the bottom ~80 px simple for the progress bar) to `/roms/config/boot.jpg` (or `boot.png`), select **Custom** under **Settings → Boot Splash**, and press `A` to preview.
+6. **Optional - Online Core Downloader:** Toggle Wi-Fi ON in the launcher, open **RetroArch -> Online Updater -> Update Core Info Files**, then open **Core Downloader**. *(All 18 built-in IndigOS cores are locked via `.lck` so they cannot be overwritten.)*
+7. **Optional - Standalone DraStic:** Drop your own `aarch64` DraStic files into `/roms/drastic/` (so `/roms/drastic/drastic` exists).
+8. **Optional - Multi-Network Wi-Fi & SSH/SFTP:** Edit `wifi.txt` in the root of `ROMS` with one or more `SSID` + `Password` pairs, then toggle **Wi-Fi & SSH/SFTP** in the launcher. Default root password: `rg34xx` (change anytime via `passwd`).
+9. **Battery & Charging Tip:** Recharge with a standard **5V/2A** charger (avoid USB-C PD fast chargers).
 
 ---
 
@@ -117,9 +135,9 @@ Output image is generated at `output/images/sdcard.img`.
 ---
 
 ## Credits
-Built on the shoulders of the open-source Linux handheld community — huge thanks to **ROCKNIX**, **Mainline Linux**, **U-Boot**, **ARM Trusted Firmware**, **Buildroot**, **Mesa Panfrost**, and **RetroArch / libretro** contributors.
+Built on the shoulders of the open-source Linux handheld community — huge thanks to **ROCKNIX**, **Mainline Linux**, **U-Boot**, **ARM Trusted Firmware**, **Buildroot**, **Mesa Panfrost**, **stb_image**, and **RetroArch / libretro** contributors.
 
 ## Legal Disclaimer & No Warranty
-This software, build tree, and any release images are provided **"AS IS"**, without warranty of any kind, express or implied. By downloading, building, flashing, or running this OS, you accept full responsibility for any risk, including bricked hardware, charging/battery issues, SD card corruption, or data/save loss. Always back up your SD card and saves first.
+This software, build tree, and any release images are provided **"AS IS"**, without warranty of any kind, express or implied. By downloading, building, flashing, or running this OS (including optional custom boot splash images or extra downloaded cores), you accept full responsibility for any risk, including bricked hardware, charging/battery issues, SD card corruption, or data/save loss. Always back up your SD card and saves first.
 
 No game ROMs, console BIOS/firmware files, proprietary stock OS files, or closed-source binaries are included. Piracy is not supported; users are solely responsible for supplying legally owned software. Not affiliated with or endorsed by Anbernic, Allwinner, Nintendo, Sony, or any other trademark holder.

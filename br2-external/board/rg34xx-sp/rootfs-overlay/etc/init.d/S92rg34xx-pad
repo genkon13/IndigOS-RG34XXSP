@@ -3,17 +3,20 @@
 
 case "$1" in
   start)
+    [ -x /usr/bin/rg34xx-splash ] && /usr/bin/rg34xx-splash --bar-only 90 "Initializing gamepad & sticks..." >/dev/null 2>&1 || true
     start-stop-daemon -S -b -m -p /var/run/rg34xx-pad.pid -x /usr/bin/rg34xx-pad
     # Wait up to 2s for uinput virtual gamepad node before launcher starts
     i=0
     while [ "$i" -lt 20 ]; do
       if grep -q "Anbernic RG34XXSP Gamepad" /proc/bus/input/devices 2>/dev/null; then
-        usleep 100000 2>/dev/null || sleep 1
+        udevadm trigger --subsystem-match=input --action=add >/dev/null 2>&1 || true
+        udevadm settle --timeout=3 >/dev/null 2>&1 || true
         break
       fi
       usleep 100000 2>/dev/null || sleep 1
       i=$((i + 1))
     done
+    [ -x /usr/bin/rg34xx-splash ] && /usr/bin/rg34xx-splash --bar-only 100 "Starting IndigOS..." >/dev/null 2>&1 || true
     ;;
   stop)
     start-stop-daemon -K -q -p /var/run/rg34xx-pad.pid
