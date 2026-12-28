@@ -72,3 +72,19 @@ Complete record of every modification made to adapt IndigOS (originally targetin
   - Renamed and updated udev autoconfig (`Anbernic RG34XXSP Gamepad.cfg` and `gpio-keys-gamepad.cfg`) and udev rules (`99-rg34xx-gamepad.rules`).
 - **Init scripts & helpers:**
   - Added `S05panel`, renamed & updated `S90rg34xx-setup` (re-centered 90-column boot splash for 720×480, added `hwclock -s` sync from external PCF8563 RTC), `S92rg34xx-pad`, `inittab`, `rg34xx-wifi`, `post-build.sh`, and `build.sh` (`indigos-builder`).
+
+---
+
+## 6. Upstream IndigOS v1.2 Feature Sync & RG34XXSP Adaptations
+- **Graphical Boot Splashes & Live Loading Bar (`rg34xx-splash`):**
+  - Ported `rg34xx-splash.c` + `stb_image.h` into `br2-external/package/rg34xx-launcher/src/`, added build/install rules (`-lm`) to `rg34xx-launcher.mk`, and placed all 5 built-in splash JPEGs under `br2-external/board/rg34xx-sp/rootfs-overlay/usr/share/indigos/splashes/`.
+  - Wired `rg34xx-splash` progress updates (`15%` → `100%`) into `S90rg34xx-setup` and `S92rg34xx-pad` while retaining the RG34XXSP 90-column TTY fallback.
+- **Launcher v1.2 Features (`rg34xx-launcher.c`):**
+  - Merged built-in Game Browser, `* Favorites`, per-game Core Picker, 5-game Quick-Resume switcher, CPU Power Profiles (`battery`/`balanced`/`performance`), Save & Config Backup tool, Custom RTC + manual SNTP sync, and 2-page Controls & Custom Splash Guide.
+  - Preserved RG34XXSP **Lid Close Sleep `[ON/OFF]`** inside the expanded Settings menu, kept all `rg34xx-*` binary/status paths and `0x1209/0x3400` DraStic SDL filters (including the new Game Browser DraStic launch path), updated SSH password (`rg34xx`) and custom splash guidance (`720×480` 3:2), and updated `apply_system_clock()` to persist custom/NTP time to the external `PCF8563` RTC (`/dev/rtc1`) as well as `/dev/rtc0`.
+- **Init Script & RetroArch Polish:**
+  - Ordered `S90rg34xx-setup` to sync from the external `PCF8563` RTC (`/dev/rtc1` / `/dev/rtc0`) *before* the `< 2020` `saved_time` fallback check, and added CPU Power Profile application on boot.
+  - Added the `udevadm trigger` / `udevadm settle` cold-boot gamepad race fix to `S92rg34xx-pad`.
+  - Placed `0003-gfx-widgets-handheld-sizing-and-translucency.patch` in `br2-external/board/rg34xx-sp/patches/retroarch/` and merged the `retroarch.cfg` font/opacity tweaks while preserving `720×480` / `1.500000` display settings.
+  - Adapted `README.md`, `TECHNICAL.md`, and `LICENSE` for IndigOS v1.2 on Anbernic RG34XXSP.
+
