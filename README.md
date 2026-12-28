@@ -8,6 +8,10 @@ Starts with a graphical boot splash and live loading bar, then drops straight in
 
 > **Linux tinkerer or developer?** See **[TECHNICAL.md](TECHNICAL.md)** for full architecture notes and **[CHANGELOG.md](CHANGELOG.md)** for every RG34XXSP-specific port change.
 
+> [!WARNING]
+> **Untested Build & AI-Assisted Port — Test Strictly on Your Own Responsibility:**
+> This Anbernic RG34XXSP port was created with AI coding assistance and has **only been build- and compile-tested so far** — it is **not fully tested** and has **not yet been verified on physical RG34XXSP hardware** (across either `LPDDR4`/`LPDDR3` RAM variants or `v1`/`v2` LCD panels). Flashing, booting, or testing these builds is **strictly on your own responsibility**. See **[AI Disclaimer & Testing Status](#ai-disclaimer--testing-status)** and **[Legal Disclaimer & No Warranty](#legal-disclaimer--no-warranty)** below before proceeding.
+
 ---
 
 ## Which Image Should I Use?
@@ -134,8 +138,23 @@ Output image is generated at `output/images/sdcard.img`.
 
 ---
 
+## AI Disclaimer & Testing Status
+
+### What Was Done With AI Assistance
+- **Upstream IndigOS ([drugarius/IndigOS](https://github.com/drugarius/IndigOS)):** Originally created as an AI-assisted learning project for the Anbernic RG35XX Pro (wiring up Buildroot packages, custom C tools, device tuning, and bug fixes).
+- **Anbernic RG34XXSP Port (this repository):** Ported from upstream IndigOS and adapted for the RG34XXSP with AI coding assistance, specifically:
+  - **Bootloader & DRAM Variant Support:** Split U-Boot `2026.01` configurations for `LPDDR4` (1.1 V) and `LPDDR3` (1.2 V), split `DCDC3` voltage patches, and U-Boot `PI14` + `PE6` automatic `v1`/`v2` LCD panel DTB selection with `/override.dtb` fallback.
+  - **Linux Kernel & Device Trees:** Integrating the upstream/ROCKNIX `panel-mipi-dpi-spi` driver patch (context-refreshed for Linux `7.3.5`), LCD0 suspend pad release and status LED patches, early `S05panel` module loading, and the shared RG34XXSP `.dtsi` plus 4 RAM/panel `.dts` files (clamshell Hall `PE7` lid switch, external `PCF8563` RTC, and 180° right-stick axis flip).
+  - **Userspace & Upstream v1.2 Sync:** Porting `rg34xx-launcher`, `rg34xx-pad` (clamshell Hall-sensor lid sleep/wake + Settings toggle), `rg34xx-splash`, init scripts, `720×480` 3:2 RetroArch settings, and merging/adapting upstream IndigOS v1.2 features.
+  - **Build System & Documentation:** Buildroot defconfigs (`rg34xxsp_lpddr4_defconfig`, `rg34xxsp_lpddr3_defconfig`), `genimage` configs, `README.md`, `TECHNICAL.md`, `CHANGELOG.md`, and release notes.
+
+### Testing Status & Own Responsibility Warning
+> [!CAUTION]
+> **Not Fully Tested — Test Only on Your Own Responsibility:**
+> This RG34XXSP port has **only been build- and compile-tested so far** and has **not yet been verified on physical Anbernic RG34XXSP hardware** (including `LPDDR4`/`LPDDR3` DRAM initialization, `v1`/`v2` LCD panel auto-detection, clamshell sleep/wake, charging/PMIC behavior, Wi-Fi, audio, and emulators). Because AI-assisted low-level bootloader, voltage regulator (`DCDC3`), kernel, and device-tree changes can cause boot failures, display/input issues, or hardware/SD card risks, **flashing and testing this build is strictly on your own responsibility**. Always verify your device's RAM variant and back up your SD card and saves before testing.
+
 ## Credits
-Built on the shoulders of the open-source Linux handheld community — huge thanks to **ROCKNIX**, **Mainline Linux**, **U-Boot**, **ARM Trusted Firmware**, **Buildroot**, **Mesa Panfrost**, **stb_image**, and **RetroArch / libretro** contributors.
+Built on the shoulders of the open-source Linux handheld community — huge thanks to **drugarius (upstream IndigOS)**, **ROCKNIX**, **Mainline Linux**, **U-Boot**, **ARM Trusted Firmware**, **Buildroot**, **Mesa Panfrost**, **stb_image**, and **RetroArch / libretro** contributors.
 
 ## Legal Disclaimer & No Warranty
 This software, build tree, and any release images are provided **"AS IS"**, without warranty of any kind, express or implied. By downloading, building, flashing, or running this OS (including optional custom boot splash images or extra downloaded cores), you accept full responsibility for any risk, including bricked hardware, charging/battery issues, SD card corruption, or data/save loss. Always back up your SD card and saves first.
