@@ -10,7 +10,7 @@ RG34XX_LAUNCHER_LICENSE = MIT
 
 define RG34XX_LAUNCHER_BUILD_CMDS
 	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -O2 \
-		$(@D)/rg34xx-launcher.c -o $(@D)/rg34xx-launcher
+		$(@D)/rg34xx-launcher.c -lm -o $(@D)/rg34xx-launcher
 	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -O2 \
 		$(@D)/rg34xx-pad.c -o $(@D)/rg34xx-pad
 	$(TARGET_CC) $(TARGET_CFLAGS) -Wall -Wextra -O2 \
