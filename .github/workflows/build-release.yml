@@ -1,0 +1,363 @@
+name: Build & Publish IndigOS RG34XXSP Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v2.1)"
+        required: true
+        default: "v2.1"
+        type: string
+      prerelease:
+        description: "Mark GitHub Release as Pre-Release"
+        required: true
+        default: true
+        type: boolean
+      publish_release:
+        description: "Create or update GitHub Release with all 4 images & SHA256SUMS.txt"
+        required: true
+        default: true
+        type: boolean
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: indigos-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-and-release:
+    name: Build 4 RG34XXSP Images & Publish Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release parameters
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            PRERELEASE="true"
+            PUBLISH="true"
+          else
+            TAG="${{ inputs.tag }}"
+            PRERELEASE="${{ inputs.prerelease }}"
+            PUBLISH="${{ inputs.publish_release }}"
+          fi
+
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9A-Za-z._-]+$'; then
+            echo "ERROR: Invalid tag '$TAG'. Expected format like v2.1 or v2.1-rc1."
+            exit 1
+          fi
+
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRERELEASE" >> "$GITHUB_OUTPUT"
+          echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+          echo "Resolved: TAG=$TAG PRERELEASE=$PRERELEASE PUBLISH=$PUBLISH"
+
+      - name: Free disk space & select build directory
+        id: prep
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== Disk space before cleanup ==="
+          df -h
+
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /usr/local/.ghcup \
+            /usr/share/miniconda || true
+
+          echo "=== Disk space after cleanup ==="
+          df -h
+
+          MNT_AVAIL_KB=$(df -Pk /mnt 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)
+          ROOT_AVAIL_KB=$(df -Pk / 2>/dev/null | awk 'NR==2 {print $4}' || echo 0)
+          if [ "${MNT_AVAIL_KB:-0}" -gt "${ROOT_AVAIL_KB:-0}" ] && [ "${MNT_AVAIL_KB:-0}" -gt 25000000 ]; then
+            BUILD_ROOT="/mnt/br-build"
+            sudo mkdir -p "$BUILD_ROOT"
+            sudo chown -R "$(id -u):$(id -g)" "$BUILD_ROOT"
+          else
+            BUILD_ROOT="${RUNNER_TEMP}/br-build"
+            mkdir -p "$BUILD_ROOT"
+          fi
+
+          mkdir -p "$BUILD_ROOT/dl" "$BUILD_ROOT/releases"
+          echo "build_root=$BUILD_ROOT" >> "$GITHUB_OUTPUT"
+          echo "Using BUILD_ROOT=$BUILD_ROOT"
+
+      - name: Install Buildroot & U-Boot/Linux dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            bash bc binutils bison build-essential bzip2 ca-certificates cpio curl \
+            device-tree-compiler dosfstools e2fsprogs file findutils flex gawk git gzip \
+            libncurses-dev libssl-dev locales mtools patch perl python3 python3-dev \
+            python3-pyelftools python3-setuptools rsync sed swig tar u-boot-tools \
+            unzip wget xz-utils
+
+      - name: Cache Buildroot download directory (BR2_DL_DIR)
+        uses: actions/cache@v4
+        with:
+          path: ${{ steps.prep.outputs.build_root }}/dl
+          key: br-dl-2026.02.3-${{ hashFiles('br2-external/configs/*', 'br2-external/package/*/*.mk') }}
+          restore-keys: |
+            br-dl-2026.02.3-
+
+      - name: Clone Buildroot 2026.02.3
+        shell: bash
+        run: |
+          set -euo pipefail
+          BUILD_ROOT="${{ steps.prep.outputs.build_root }}"
+          rm -rf "$BUILD_ROOT/buildroot"
+          git clone --depth 1 --branch 2026.02.3 https://gitlab.com/buildroot.org/buildroot.git "$BUILD_ROOT/buildroot"
+
+      - name: Build & verify all 4 RG34XXSP images (LPDDR4/LPDDR3 x Lite/PortMaster)
+        shell: bash
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          BUILD_ROOT: ${{ steps.prep.outputs.build_root }}
+        run: |
+          set -euo pipefail
+          umask 0022
+          unset LD_LIBRARY_PATH || true
+          export LC_ALL=C.UTF-8
+          export LANG=C.UTF-8
+          export PATH="/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          export BR2_DL_DIR="${BUILD_ROOT}/dl"
+
+          BR="${BUILD_ROOT}/buildroot"
+          OUT="${BUILD_ROOT}/output"
+          EXT="${GITHUB_WORKSPACE}/br2-external"
+          REL="${BUILD_ROOT}/releases"
+          mkdir -p "$OUT" "$REL"
+
+          verify_boot_vfat() {
+            local dtb1="$1"
+            local dtb2="$2"
+            echo "--- Verifying boot.vfat contents ---"
+            mdir -i "$OUT/images/boot.vfat" ::
+            mdir -i "$OUT/images/boot.vfat" :: | grep -qi "$dtb1"
+            mdir -i "$OUT/images/boot.vfat" :: | grep -qi "$dtb2"
+          }
+
+          verify_no_target_llvm() {
+            if ls "$OUT/target/usr/lib"/libLLVM*.so* >/dev/null 2>&1; then
+              echo "ERROR: Unexpected target libLLVM found in $OUT/target/usr/lib/"
+              exit 1
+            fi
+          }
+
+          echo "============================================================"
+          echo "[1/4] Building rg34xxsp_lpddr4_defconfig (LPDDR4 Lite)"
+          echo "============================================================"
+          make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT" rg34xxsp_lpddr4_defconfig
+          make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT"
+          cat "$OUT/target/etc/os-release"
+          grep -q 'VERSION="2.1 (Lite)"' "$OUT/target/etc/os-release"
+          test ! -d "$OUT/target/usr/share/indigos-portmaster"
+          test -x "$OUT/target/usr/bin/rg34xx-launcher"
+          test -x "$OUT/target/usr/bin/rg34xx-pad"
+          test -x "$OUT/target/usr/bin/rg34xx-splash"
+          verify_no_target_llvm
+          verify_boot_vfat "sun50i-h700-anbernic-rg34xx-sp.dtb" "sun50i-h700-anbernic-rg34xx-sp-v2-panel.dtb"
+          gzip -9 -c "$OUT/images/sdcard.img" > "$REL/indigos-rg34xxsp-${TAG}-lpddr4-lite.img.gz"
+          ls -lh "$REL/indigos-rg34xxsp-${TAG}-lpddr4-lite.img.gz"
+
+          echo "============================================================"
+          echo "[2/4] Building rg34xxsp_lpddr3_defconfig (LPDDR3 Lite)"
+          echo "============================================================"
+          make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT" rg34xxsp_lpddr3_defconfig
+          make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT" uboot-dirclean
+          make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT"
+          cat "$OUT/target/etc/os-release"
+          grep -q 'VERSION="2.1 (Lite)"' "$OUT/target/etc/os-release"
+          test ! -d "$OUT/target/usr/share/indigos-portmaster"
+          verify_no_target_llvm
+          verify_boot_vfat "sun50i-h700-anbernic-rg34xx-sp-lpddr3.dtb" "sun50i-h700-anbernic-rg34xx-sp-lpddr3-v2-panel.dtb"
+          gzip -9 -c "$OUT/images/sdcard.img" > "$REL/indigos-rg34xxsp-${TAG}-lpddr3-lite.img.gz"
+          ls -lh "$REL/indigos-rg34xxsp-${TAG}-lpddr3-lite.img.gz"
+
+          echo "============================================================"
+          echo "[3/4] Building rg34xxsp_lpddr3_portmaster_defconfig (LPDDR3 PortMaster)"
+          echo "============================================================"
+          make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT" rg34xxsp_lpddr3_portmaster_defconfig
+          make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT"
+          cat "$OUT/target/etc/os-release"
+          grep -q 'VERSION="2.1 (PortMaster)"' "$OUT/target/etc/os-release"
+          test -x "$OUT/target/bin/bash"
+          test -x "$OUT/target/usr/bin/python3"
+          test -f "$OUT/target/usr/share/indigos-portmaster/mod_IndigOS.txt"
+          test -f "$OUT/target/usr/share/indigos-portmaster/indigos_gamecontrollerdb.txt"
+          test -x "$OUT/target/usr/share/indigos-portmaster/Install_PortMaster.sh"
+          verify_no_target_llvm
+          verify_boot_vfat "sun50i-h700-anbernic-rg34xx-sp-lpddr3.dtb" "sun50i-h700-anbernic-rg34xx-sp-lpddr3-v2-panel.dtb"
+          gzip -9 -c "$OUT/images/sdcard.img" > "$REL/indigos-rg34xxsp-${TAG}-lpddr3-portmaster.img.gz"
+          ls -lh "$REL/indigos-rg34xxsp-${TAG}-lpddr3-portmaster.img.gz"
+
+          echo "============================================================"
+          echo "[4/4] Building rg34xxsp_lpddr4_portmaster_defconfig (LPDDR4 PortMaster)"
+          echo "============================================================"
+          make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT" rg34xxsp_lpddr4_portmaster_defconfig
+          make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT" uboot-dirclean
+          make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT"
+          cat "$OUT/target/etc/os-release"
+          grep -q 'VERSION="2.1 (PortMaster)"' "$OUT/target/etc/os-release"
+          test -f "$OUT/target/usr/share/indigos-portmaster/mod_IndigOS.txt"
+          verify_no_target_llvm
+          verify_boot_vfat "sun50i-h700-anbernic-rg34xx-sp.dtb" "sun50i-h700-anbernic-rg34xx-sp-v2-panel.dtb"
+          gzip -9 -c "$OUT/images/sdcard.img" > "$REL/indigos-rg34xxsp-${TAG}-lpddr4-portmaster.img.gz"
+          ls -lh "$REL/indigos-rg34xxsp-${TAG}-lpddr4-portmaster.img.gz"
+
+          echo "=== Generating SHA256SUMS.txt ==="
+          (
+            cd "$REL"
+            sha256sum \
+              "indigos-rg34xxsp-${TAG}-lpddr4-lite.img.gz" \
+              "indigos-rg34xxsp-${TAG}-lpddr4-portmaster.img.gz" \
+              "indigos-rg34xxsp-${TAG}-lpddr3-lite.img.gz" \
+              "indigos-rg34xxsp-${TAG}-lpddr3-portmaster.img.gz" \
+              > SHA256SUMS.txt
+          )
+          cat "$REL/SHA256SUMS.txt"
+          ls -lh "$REL/"
+
+      - name: Upload release images as workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: indigos-rg34xxsp-${{ steps.meta.outputs.tag }}
+          path: |
+            ${{ steps.prep.outputs.build_root }}/releases/*.img.gz
+            ${{ steps.prep.outputs.build_root }}/releases/SHA256SUMS.txt
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: steps.meta.outputs.publish == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+          BUILD_ROOT: ${{ steps.prep.outputs.build_root }}
+        run: |
+          set -euo pipefail
+          REL="${BUILD_ROOT}/releases"
+
+          F_L4_LITE="indigos-rg34xxsp-${TAG}-lpddr4-lite.img.gz"
+          F_L4_PM="indigos-rg34xxsp-${TAG}-lpddr4-portmaster.img.gz"
+          F_L3_LITE="indigos-rg34xxsp-${TAG}-lpddr3-lite.img.gz"
+          F_L3_PM="indigos-rg34xxsp-${TAG}-lpddr3-portmaster.img.gz"
+
+          S_L4_LITE=$(du -h "${REL}/${F_L4_LITE}" | awk '{print $1}')
+          S_L4_PM=$(du -h "${REL}/${F_L4_PM}" | awk '{print $1}')
+          S_L3_LITE=$(du -h "${REL}/${F_L3_LITE}" | awk '{print $1}')
+          S_L3_PM=$(du -h "${REL}/${F_L3_PM}" | awk '{print $1}')
+          CHECKSUMS=$(cat "${REL}/SHA256SUMS.txt")
+
+          NOTES_FILE="${REL}/RELEASE_NOTES.md"
+          cat > "$NOTES_FILE" << EOF
+          # IndigOS ${TAG} for Anbernic RG34XXSP (Pre-Release / Testing)
+
+          Minimal, fast-booting custom Linux OS built from scratch for the **Anbernic RG34XXSP** (Allwinner H700, 3.4" 720×480 3:2 IPS clamshell, Mali-G31 MP2), featuring **U-Boot 2026.01**, **Linux 7.3.5**, **LLVM-free Mesa Panfrost 26.0.1**, **RetroArch 1.22.2** with 6 synced neon Ozone themes, **18 pre-tuned libretro cores**, full graphical \`/dev/fb0\` launcher UI, optional **PortMaster Edition**, clamshell Hall-sensor sleep/wake, external \`PCF8563\` RTC support, and **automatic v1 / v2 LCD panel detection**.
+
+          > [!CAUTION]
+          > **Untested Pre-Release Build — Test Strictly on Your Own Responsibility:**
+          > This Anbernic RG34XXSP build has **only been build- and compile-tested so far** — it is **not fully tested** and has **not yet been verified on physical RG34XXSP hardware** (including \`LPDDR4\`/\`LPDDR3\` DRAM initialization, \`v1\`/\`v2\` LCD panel auto-detection, clamshell sleep/wake, analog stick polarity, PortMaster, charging/PMIC behavior, Wi-Fi, audio, and emulators). Flashing, booting, or testing this pre-release is **strictly on your own responsibility**. Always verify your unit's RAM variant and back up your SD card and saves before testing.
+
+          ## AI Disclaimer (What Was Done With AI Assistance)
+          - **Upstream IndigOS ([drugarius/IndigOS](https://github.com/drugarius/IndigOS)):** Originally created as an AI-assisted learning project for the Anbernic RG35XX Pro (Buildroot packaging, custom C launcher/daemon/splash tools, graphical UI, PortMaster hooks, device tuning, and bug fixes).
+          - **Anbernic RG34XXSP Port (this repository & release):** Ported and adapted for the RG34XXSP with AI coding assistance, including dual \`LPDDR4\`/\`LPDDR3\` U-Boot configs, \`PI14\`/\`PE6\` v1/v2 panel auto-detection, \`panel-mipi-dpi-spi\` Linux 7.3.5 kernel integration, clamshell Hall lid sleep/wake, external \`PCF8563\` RTC sync, 720×480 UI/minigame centering, RG34XXSP PortMaster hooks (\`0x1209/0x3400\`), and the upstream v2.0/v2.1 sync.
+
+          ---
+
+          ## Which Image Should I Download?
+
+          Anbernic shipped two RAM variants of the RG34XXSP, and IndigOS ${TAG} ships in both **Lite** (pure retro emulation) and **PortMaster** (adds native \`aarch64\` PC/indie ports). Every build **automatically detects both v1 and v2 720×480 LCD panels** at boot via the \`PE6\` hardware strap:
+
+          | File | Hardware Variant | Edition | LCD Panel Support | Size |
+          | :--- | :--- | :--- | :--- | :---: |
+          | **\`${F_L4_LITE}\`** | **2 GB LPDDR4 (1.1 V)** — original launch units | **Lite** *(512 MB rootfs)* | Auto-detects **v1** & **v2** (\`PE6\`) | ${S_L4_LITE} |
+          | **\`${F_L4_PM}\`** | **2 GB LPDDR4 (1.1 V)** — original launch units | **PortMaster** *(640 MB rootfs)* | Auto-detects **v1** & **v2** (\`PE6\`) | ${S_L4_PM} |
+          | **\`${F_L3_LITE}\`** | **1 GB LPDDR3 (1.2 V)** — later revised units (e.g. Metallic Blue / 2026 batches) | **Lite** *(512 MB rootfs)* | Auto-detects **v1** & **v2** (\`PE6\`) | ${S_L3_LITE} |
+          | **\`${F_L3_PM}\`** | **1 GB LPDDR3 (1.2 V)** — later revised units (e.g. Metallic Blue / 2026 batches) | **PortMaster** *(640 MB rootfs)* | Auto-detects **v1** & **v2** (\`PE6\`) | ${S_L3_PM} |
+
+          > **Manual DTB Override (optional):** Both v1 and v2 \`.dtb\` files are staged in the root of the FAT32 \`BOOT\` partition (\`sun50i-h700-anbernic-rg34xx-sp*.dtb\`), and both \`.panel\` firmware blobs are in \`/lib/firmware/panels/\`. Copy your desired \`.dtb\` to \`/override.dtb\` on \`BOOT\` to bypass \`PE6\` auto-detection.
+          >
+          > **Warning:** Never flash an LPDDR3 (1.2 V) image onto an LPDDR4 (1.1 V) unit (or vice versa) — the SPL DRAM timings and \`DCDC3\` (\`vdd-dram\`) rail voltage are hardware-specific.
+
+          ### SHA-256 Checksums
+          \`\`\`text
+          ${CHECKSUMS}
+          \`\`\`
+
+          ---
+
+          ## What's New in IndigOS ${TAG} (Synced With Upstream v2.0 & v2.1)
+          - **Full Graphical \`/dev/fb0\` Launcher UI (\`fb_ui.h\` + \`stb_truetype.h\`):** Dynamically rendered at 720×480 with 6 synced neon RetroArch Ozone themes (\`0004-ozone-indigos-themes.patch\`), live Text Size (\`Compact\`/\`Standard\`/\`Large\`), 12h/24h clock, **Boot to Last Game** (hold \`B\` to skip), **Auto Save & Load State**, **Surprise Me!** (\`SELECT\`), **Lid Close Sleep** in Settings, and 5 hidden **IndigOS Games** centered for 720×480.
+          - **Dual Edition (Lite + PortMaster Edition):** PortMaster Edition adds the full \`aarch64\` PortMaster runtime, 1-click \`Install_PortMaster.sh\` inside \`Browse Games -> PortMaster & Ports\`, and RG34XXSP-adapted KMSDRM/GL4ES/controller hooks (\`0x1209/0x3400\`, SDL2 CRC16 GUID \`03002b03091200000034000001000000\`).
+          - **Hardware \`X\`/\`Y\` & Right Analog Stick Fixes:** Fixed upstream \`PA2=X\`/\`PA3=Y\` face-button pin swap in DTS and merged the v2.1 dual-range/right-stick calibration fix in \`rg34xx-pad\`.
+          - **LLVM-Free Mesa Panfrost (~62 MB Smaller):** Built with \`-Dllvm=disabled\` in \`external.mk\` and stripped unused target \`libLLVM*.so*\` in \`post-build.sh\`.
+          - **System Polish:** Clean \`/etc/os-release\` (\`IndigOS 2.1\`), \`/dev/mmcblk0p2\` in \`/etc/fstab\`, and \`rw\` rootfs mount in \`extlinux.conf\` & \`boot.cmd\`.
+
+          See **[CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/CHANGELOG.md)** and **[TECHNICAL.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/TECHNICAL.md)** for full details.
+
+          ---
+
+          ## Flashing Instructions
+          1. Download the \`.img.gz\` matching your unit's RAM type and desired edition, and verify its checksum against \`SHA256SUMS.txt\`.
+          2. Flash it to a microSD card (TF1) with BalenaEtcher, Raspberry Pi Imager, Rufus, or \`gzip -dc <image>.img.gz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync\`.
+          3. **Expand Partition 3 (\`ROMS\`, FAT32)** from its 64 MB shipping size to fill the rest of your SD card before copying ROMs *(or use a second FAT32 microSD in TF2)*.
+          4. Boot once to auto-create the ROM/BIOS/save folders on \`ROMS\`. Default SSH/root password: \`rg34xx\`.
+          EOF
+
+          TITLE="IndigOS ${TAG} for Anbernic RG34XXSP (LPDDR4 & LPDDR3 — Lite & PortMaster)"
+          if [ "$PRERELEASE" = "true" ]; then
+            TITLE="${TITLE} — Pre-Release"
+          fi
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Updating existing release $TAG..."
+            gh release edit "$TAG" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE" \
+              --prerelease="$PRERELEASE" \
+              --draft=false
+            gh release upload "$TAG" --clobber \
+              "${REL}/${F_L4_LITE}" \
+              "${REL}/${F_L4_PM}" \
+              "${REL}/${F_L3_LITE}" \
+              "${REL}/${F_L3_PM}" \
+              "${REL}/SHA256SUMS.txt"
+          else
+            echo "Creating new release $TAG..."
+            EXTRA_FLAGS=()
+            if [ "$PRERELEASE" = "true" ]; then
+              EXTRA_FLAGS+=(--prerelease)
+            fi
+            gh release create "$TAG" \
+              --target "$GITHUB_SHA" \
+              --title "$TITLE" \
+              --notes-file "$NOTES_FILE" \
+              "${EXTRA_FLAGS[@]}" \
+              "${REL}/${F_L4_LITE}" \
+              "${REL}/${F_L4_PM}" \
+              "${REL}/${F_L3_LITE}" \
+              "${REL}/${F_L3_PM}" \
+              "${REL}/SHA256SUMS.txt"
+          fi
