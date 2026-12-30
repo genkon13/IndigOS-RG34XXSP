@@ -1,4 +1,4 @@
-# Changelog — IndigOS RG34XXSP Port (v1.2)
+# Changelog — IndigOS RG34XXSP Port (v2.1)
 
 Complete record of every modification made to adapt IndigOS (originally targeting Anbernic RG35XX Pro) to the **Anbernic RG34XXSP** across both DRAM variants (**LPDDR4 1.1 V** and **LPDDR3 1.2 V**) and both LCD panel revisions (**v1** and **v2**).
 
@@ -87,4 +87,24 @@ Complete record of every modification made to adapt IndigOS (originally targetin
   - Added the `udevadm trigger` / `udevadm settle` cold-boot gamepad race fix to `S92rg34xx-pad`.
   - Placed `0003-gfx-widgets-handheld-sizing-and-translucency.patch` in `br2-external/board/rg34xx-sp/patches/retroarch/` and merged the `retroarch.cfg` font/opacity tweaks while preserving `720×480` / `1.500000` display settings.
   - Adapted `README.md`, `TECHNICAL.md`, and `LICENSE` for IndigOS v1.2 on Anbernic RG34XXSP.
+
+---
+
+## 7. Upstream IndigOS v2.0 & v2.1 Sync & RG34XXSP Adaptations
+- **Full Graphical `/dev/fb0` Launcher UI (`rg34xx-launcher`, `fb_ui.h`, `stb_truetype.h`, `minigames.h`):**
+  - Ported the complete IndigOS v2.0/v2.1 graphical framebuffer UI, live UI text scaling (`Compact`/`Standard`/`Large`), 12h/24h clock, Boot to Last Game, Auto Save & Load State, Surprise Me! random picker, graphical Wi-Fi/Backups/Clock/Controls Guide/System Info/Input Tester/Power modals, PortMaster & Ports menu, and 5 hidden IndigOS Games.
+  - Adapted `minigames.h` horizontal board centering (`g_ui.w`) and `show_controls_guide` / `show_sysinfo` layout widths for the RG34XXSP's **720×480** screen.
+  - Preserved all RG34XXSP specifics: **Lid Close Sleep `[ON/OFF]`** inside the new graphical Settings menu, external `PCF8563` RTC (`/dev/rtc1` + `/dev/rtc0`) writes in `apply_system_clock()`, `"Anbernic RG34XXSP Gamepad"`, `0x1209/0x3400` SDL filters across DraStic and PortMaster launches, `/tmp/rg34xx-*`, `/usr/bin/rg34xx-{wifi,splash}`, `rg34xx` SSH password, `Power/Lid` sleep hint, and `720×480` 3:2 splash guidance.
+  - Added `-lm` to `rg34xx-launcher` build rules in `rg34xx-launcher.mk` and bundled `/usr/share/indigos/ui/icon.png`.
+- **Synced Neon RetroArch Ozone Themes:**
+  - Added `br2-external/board/rg34xx-sp/patches/retroarch/0004-ozone-indigos-themes.patch`, all 6 `indigos_*` Ozone asset directories under `rootfs-overlay/usr/share/retroarch/assets/ozone/png/`, and updated `retroarch.cfg` default `ozone_menu_color_theme = "14"` while preserving `720×480` / `1.500000` display settings.
+- **Hardware Face-Button (`X`/`Y`) & Right Analog Stick Calibration Fixes:**
+  - Added the upstream `rg35xx-2024.dts` `PA2=X` / `PA3=Y` pin-swap fix to `sun50i-h700-anbernic-rg34xx-sp-common.dtsi`.
+  - Merged the v2.1 `rg34xx-pad.c` dual-range ADC calibration (`0..4096` and `-4096..0`) and corrected sign inversions (`ABS_Y` and `ABS_RX` negated; `ABS_X` and `ABS_RY` direct) while keeping RG34XXSP's `+2048` fallback resting center for `ABS_RX` and clamshell Hall-sensor `SW_LID` handling.
+- **Dual Edition (Lite + PortMaster) & LLVM-Free Mesa Panfrost:**
+  - Added `rg34xxsp_lpddr4_portmaster_defconfig` and `rg34xxsp_lpddr3_portmaster_defconfig` (`640M` ext4 rootfs + full `aarch64` PortMaster runtime) alongside the existing `512M` Lite defconfigs.
+  - Ported `portmaster-hooks/` into `br2-external/board/rg34xx-sp/portmaster-hooks/` and adapted `mod_IndigOS.txt` + `indigos_gamecontrollerdb.txt` for `Anbernic RG34XXSP Gamepad` (`0x1209/0x3400`, SDL2 CRC16 GUID `03002b03091200000034000001000000` + legacy zero-CRC entry).
+  - Enabled LLVM-free Mesa Panfrost (`-Dllvm=disabled`) in `br2-external/external.mk`, added `/etc/os-release`, `libLLVM*`/`libSPIRV-Tools*` cleanup, `libtinfo.so.6` symlink, and PortMaster hook installation in `post-build.sh`, and wired PortMaster boot hook syncing in `S90rg34xx-setup`.
+  - Updated `extlinux.conf`, `boot.cmd` (`rw`), `fstab` (`/dev/mmcblk0p2`), `rg34xx-wifi`, `LICENSE`, `screenshots/`, `README.md`, and `TECHNICAL.md` for IndigOS v2.1 while preserving the RG34XXSP AI disclaimer and untested-build warnings.
+
 

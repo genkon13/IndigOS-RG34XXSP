@@ -17,5 +17,5 @@ else
 fi
 
 # 4. Boot Linux!
-setenv bootargs "root=/dev/mmcblk0p2 rootwait rootfstype=ext4 console=tty0 console=ttyS0,115200 loglevel=7 panic=10"
+setenv bootargs "root=/dev/mmcblk0p2 rw rootwait rootfstype=ext4 console=tty0 console=ttyS0,115200 loglevel=7 panic=10"
 booti ${kernel_addr_r} - ${fdt_addr_r}
