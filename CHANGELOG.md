@@ -1,4 +1,4 @@
-# Changelog — IndigOS RG34XXSP Port (v2.1)
+# Changelog — IndigOS RG34XXSP Port (v2.2)
 
 Complete record of every modification made to adapt IndigOS (originally targeting Anbernic RG35XX Pro) to the **Anbernic RG34XXSP** across both DRAM variants (**LPDDR4 1.1 V** and **LPDDR3 1.2 V**) and both LCD panel revisions (**v1** and **v2**).
 
@@ -106,5 +106,26 @@ Complete record of every modification made to adapt IndigOS (originally targetin
   - Ported `portmaster-hooks/` into `br2-external/board/rg34xx-sp/portmaster-hooks/` and adapted `mod_IndigOS.txt` + `indigos_gamecontrollerdb.txt` for `Anbernic RG34XXSP Gamepad` (`0x1209/0x3400`, SDL2 CRC16 GUID `03002b03091200000034000001000000` + legacy zero-CRC entry).
   - Enabled LLVM-free Mesa Panfrost (`-Dllvm=disabled`) in `br2-external/external.mk`, added `/etc/os-release`, `libLLVM*`/`libSPIRV-Tools*` cleanup, `libtinfo.so.6` symlink, and PortMaster hook installation in `post-build.sh`, and wired PortMaster boot hook syncing in `S90rg34xx-setup`.
   - Updated `extlinux.conf`, `boot.cmd` (`rw`), `fstab` (`/dev/mmcblk0p2`), `rg34xx-wifi`, `LICENSE`, `screenshots/`, `README.md`, and `TECHNICAL.md` for IndigOS v2.1 while preserving the RG34XXSP AI disclaimer and untested-build warnings.
+
+---
+
+## 8. Upstream IndigOS v2.2 Sync, License Update & RG34XXSP Adaptations
+- **~3-Second Fast Boot & Dual-SD (`TF1 + TF2`) Smart Mount (`S90rg34xx-setup` & `post-build.sh`):**
+  - Ported `mount_fat_smart()` and the `/etc/indigos-clean` clean-shutdown sentinel (seeded in `post-build.sh`, written on clean `stop`) so clean boots skip unconditional `fsck.fat -a` scans while dirty/unclean boots still auto-repair safely.
+  - Added automatic FAT32/exFAT TF2 detection and mounting at `/roms2` alongside TF1 `/roms`, plus asynchronous background `zram0`, ALSA codec unmute, and diagnostic log initialization.
+  - Preserved RG34XXSP's external `PCF8563` RTC (`/dev/rtc1` + `/dev/rtc0`) clock restore, `rg34xx-splash`, 90-column TTY fallback, and `/tmp/rg34xx-{vol,bright}` paths.
+- **On-Device Wi-Fi Scanner, 720×480 On-Screen Keyboard & Live Connection Steps (`rg34xx-wifi`, defconfigs, `rg34xx-launcher.c`):**
+  - Enabled `BR2_PACKAGE_IW=y` across all 4 Buildroot defconfigs (`rg34xxsp_lpddr4_defconfig`, `rg34xxsp_lpddr4_portmaster_defconfig`, `rg34xxsp_lpddr3_defconfig`, `rg34xxsp_lpddr3_portmaster_defconfig`).
+  - Ported `rg34xx-wifi scan` (ephemeral radio off), `wait_wlan0`, open-network (`__OPEN__`) support, 0.2s `iw dev wlan0 link` polling, faster `udhcpc` retries, and `[1/4]` → `[4/4]` live progress output while keeping `RG34XXSP` hostname and `rg34xx` SSH password.
+  - Ported the 3-page graphical on-screen keyboard (`ui_osk_prompt`) centered dynamically via `g_ui.w` for the RG34XXSP's 720×480 screen.
+- **Dual-SD Library, Graphical SD Card Transfer, Hardware RAM Test & Reorganized Settings (`rg34xx-launcher.c`, `fb_ui.h`):**
+  - Ported merged `TF1 + TF2` game scanning (`SD2` badges + 1-level subfolder support), auto-mirrored `/roms2/backups/`, graphical `SD Card Transfer (TF1 <-> TF2)` with pure-C `relink_moved_paths()`, the red `LOW XX%` top-bar pill (`fb_ui.h`), Hardware RAM Health Test (`run_ram_health_test()`, adapted for RG34XXSP LPDDR4/LPDDR3 & repo URL), `Browse Games` at Home Row 0, and categorized Settings (`System` / `Customization` / `Game Options` / `Wi-Fi & SSH/SFTP`).
+  - Preserved RG34XXSP **Lid Close Sleep `[ON/OFF]`** inside `Settings -> System` (with 8-row scrolling window for 9 items), external `PCF8563` RTC writes in `apply_system_clock()`, `0x1209/0x3400` SDL filters, `720×480` layout geometry, and `rg34xx-*` paths.
+- **4-Layer Low-Battery Watcher & LED Fix (`rg34xx-pad.c`):**
+  - Ported battery polling (`≤15%` / `≤10%` / `≤5%` RetroArch UDP `SHOW_MSG` toasts, LED warning/urgent blinking, and `≤3%` auto-save clean poweroff) while preserving Hall-sensor `SW_LID` clamshell sleep and targeting `/sys/class/leds/red:status/brightness` (matching `0901-dts-rg35xx-2024-fix-led-1-color.patch`, with fallback to `green:status`).
+- **PortMaster OpenAL Audio & License Update:**
+  - Added tuned `/etc/openal/alsoft.conf` (`period_size = 2048`, `periods = 4`, `mmap = false`) in `post-build.sh` on PortMaster Edition builds (removed on Lite) and updated `/etc/os-release` to `IndigOS 2.2`.
+  - Adopted upstream's **CC BY-NC-SA 4.0** license (`LICENSE`, `rg34xx-launcher.mk`, `README.md`) while preserving upstream `drugarius` attribution and RG34XXSP's AI disclaimer & untested-build warnings.
+  - Updated `.github/workflows/build-release.yml` for `v2.2` and folded in the Stage 1 `du -sh` / checkpoint pruning / `compression-level: 0` / empty-array fixes (superseding PR #7).
 
 

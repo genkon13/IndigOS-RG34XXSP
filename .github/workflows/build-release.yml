@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag name (e.g. v2.1)"
+        description: "Release tag name (e.g. v2.2)"
         required: true
-        default: "v2.1"
+        default: "v2.2"
         type: string
       prerelease:
         description: "Mark GitHub Release as Pre-Release"
@@ -64,7 +64,7 @@ jobs:
           fi
 
           if ! printf '%s' "$TAG" | grep -Eq '^v[0-9A-Za-z._-]+$'; then
-            echo "ERROR: Invalid tag '$TAG'. Expected format like v2.1 or v2.1-rc1."
+            echo "ERROR: Invalid tag '$TAG'. Expected format like v2.2 or v2.2-rc1."
             exit 1
           fi
 
@@ -139,20 +139,23 @@ jobs:
           echo "=== Building toolchain + host-llvm + host-clang + host-mesa3d ==="
           make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT" toolchain host-llvm host-clang host-mesa3d
 
-          echo "=== Pruning intermediate object dirs of installed host packages (keeping .stamp_* intact) ==="
+          echo "=== Pruning intermediate object dirs of installed host packages (keeping .stamp_* & .files-list* intact) ==="
           for d in "$OUT"/build/host-gcc-initial-* \
                    "$OUT"/build/host-gcc-final-* \
                    "$OUT"/build/host-binutils-* \
                    "$OUT"/build/host-llvm-21* \
                    "$OUT"/build/host-clang-21* \
+                   "$OUT"/build/host-libclc-* \
                    "$OUT"/build/host-mesa3d-* \
-                   "$OUT"/build/host-spirv-*; do
+                   "$OUT"/build/host-spirv-* \
+                   "$OUT"/build/host-cmake-* \
+                   "$OUT"/build/host-python3-*; do
             if [ -d "$d" ] && [ -f "$d/.stamp_host_installed" ]; then
-              find "$d" -mindepth 1 -maxdepth 1 ! -name '.stamp_*' -exec rm -rf {} +
+              find "$d" -mindepth 1 -maxdepth 1 ! -name '.stamp_*' ! -name '.files-list*' -exec rm -rf {} +
             fi
           done
 
-          du -sh "$OUT" "$OUT/host" "$OUT/staging" "$OUT/build"
+          du -sh "$OUT" "$OUT/host" "$OUT/build" || true
           tar -C "$BUILD_ROOT" -I 'zstd -T0 -3' -cpf "${BUILD_ROOT}/br-stage1-output.tar.zst" output
           ls -lh "${BUILD_ROOT}/br-stage1-output.tar.zst"
 
@@ -162,6 +165,7 @@ jobs:
           name: br-stage1-checkpoint
           path: /home/runner/br-build/br-stage1-output.tar.zst
           retention-days: 1
+          compression-level: 0
 
   stage-2-images-and-release:
     name: "Stage 2/2: Build All 4 RG34XXSP Images & Publish Release"
@@ -268,18 +272,26 @@ jobs:
             fi
           }
 
+          verify_v22_common() {
+            test -f "$OUT/target/etc/indigos-clean"
+            test -x "$OUT/target/usr/sbin/iw" || test -x "$OUT/target/sbin/iw" || test -x "$OUT/target/usr/bin/iw"
+            test -x "$OUT/target/usr/bin/rg34xx-launcher"
+            test -x "$OUT/target/usr/bin/rg34xx-pad"
+            test -x "$OUT/target/usr/bin/rg34xx-splash"
+            test -x "$OUT/target/usr/bin/rg34xx-wifi"
+            verify_no_target_llvm
+          }
+
           echo "============================================================"
           echo "[1/4] Finishing rg34xxsp_lpddr4_defconfig (LPDDR4 Lite)"
           echo "============================================================"
           # .config is already configured for rg34xxsp_lpddr4_defconfig from Stage 1
           make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT"
           cat "$OUT/target/etc/os-release"
-          grep -q 'VERSION="2.1 (Lite)"' "$OUT/target/etc/os-release"
+          grep -q 'VERSION="2.2 (Lite)"' "$OUT/target/etc/os-release"
           test ! -d "$OUT/target/usr/share/indigos-portmaster"
-          test -x "$OUT/target/usr/bin/rg34xx-launcher"
-          test -x "$OUT/target/usr/bin/rg34xx-pad"
-          test -x "$OUT/target/usr/bin/rg34xx-splash"
-          verify_no_target_llvm
+          test ! -f "$OUT/target/etc/openal/alsoft.conf"
+          verify_v22_common
           verify_boot_vfat "sun50i-h700-anbernic-rg34xx-sp.dtb" "sun50i-h700-anbernic-rg34xx-sp-v2-panel.dtb"
           gzip -9 -c "$OUT/images/sdcard.img" > "$REL/indigos-rg34xxsp-${TAG}-lpddr4-lite.img.gz"
           ls -lh "$REL/indigos-rg34xxsp-${TAG}-lpddr4-lite.img.gz"
@@ -291,9 +303,10 @@ jobs:
           make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT" uboot-dirclean
           make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT"
           cat "$OUT/target/etc/os-release"
-          grep -q 'VERSION="2.1 (Lite)"' "$OUT/target/etc/os-release"
+          grep -q 'VERSION="2.2 (Lite)"' "$OUT/target/etc/os-release"
           test ! -d "$OUT/target/usr/share/indigos-portmaster"
-          verify_no_target_llvm
+          test ! -f "$OUT/target/etc/openal/alsoft.conf"
+          verify_v22_common
           verify_boot_vfat "sun50i-h700-anbernic-rg34xx-sp-lpddr3.dtb" "sun50i-h700-anbernic-rg34xx-sp-lpddr3-v2-panel.dtb"
           gzip -9 -c "$OUT/images/sdcard.img" > "$REL/indigos-rg34xxsp-${TAG}-lpddr3-lite.img.gz"
           ls -lh "$REL/indigos-rg34xxsp-${TAG}-lpddr3-lite.img.gz"
@@ -304,13 +317,14 @@ jobs:
           make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT" rg34xxsp_lpddr3_portmaster_defconfig
           make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT"
           cat "$OUT/target/etc/os-release"
-          grep -q 'VERSION="2.1 (PortMaster)"' "$OUT/target/etc/os-release"
+          grep -q 'VERSION="2.2 (PortMaster)"' "$OUT/target/etc/os-release"
           test -x "$OUT/target/bin/bash"
           test -x "$OUT/target/usr/bin/python3"
+          test -f "$OUT/target/etc/openal/alsoft.conf"
           test -f "$OUT/target/usr/share/indigos-portmaster/mod_IndigOS.txt"
           test -f "$OUT/target/usr/share/indigos-portmaster/indigos_gamecontrollerdb.txt"
           test -x "$OUT/target/usr/share/indigos-portmaster/Install_PortMaster.sh"
-          verify_no_target_llvm
+          verify_v22_common
           verify_boot_vfat "sun50i-h700-anbernic-rg34xx-sp-lpddr3.dtb" "sun50i-h700-anbernic-rg34xx-sp-lpddr3-v2-panel.dtb"
           gzip -9 -c "$OUT/images/sdcard.img" > "$REL/indigos-rg34xxsp-${TAG}-lpddr3-portmaster.img.gz"
           ls -lh "$REL/indigos-rg34xxsp-${TAG}-lpddr3-portmaster.img.gz"
@@ -322,9 +336,10 @@ jobs:
           make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT" uboot-dirclean
           make -C "$BR" O="$OUT" BR2_EXTERNAL="$EXT"
           cat "$OUT/target/etc/os-release"
-          grep -q 'VERSION="2.1 (PortMaster)"' "$OUT/target/etc/os-release"
+          grep -q 'VERSION="2.2 (PortMaster)"' "$OUT/target/etc/os-release"
+          test -f "$OUT/target/etc/openal/alsoft.conf"
           test -f "$OUT/target/usr/share/indigos-portmaster/mod_IndigOS.txt"
-          verify_no_target_llvm
+          verify_v22_common
           verify_boot_vfat "sun50i-h700-anbernic-rg34xx-sp.dtb" "sun50i-h700-anbernic-rg34xx-sp-v2-panel.dtb"
           gzip -9 -c "$OUT/images/sdcard.img" > "$REL/indigos-rg34xxsp-${TAG}-lpddr4-portmaster.img.gz"
           ls -lh "$REL/indigos-rg34xxsp-${TAG}-lpddr4-portmaster.img.gz"
@@ -350,6 +365,7 @@ jobs:
             /home/runner/br-build/releases/*.img.gz
             /home/runner/br-build/releases/SHA256SUMS.txt
           retention-days: 14
+          compression-level: 0
 
       - name: Publish GitHub Release
         if: needs.stage-1-host-toolchain.outputs.publish == 'true'
@@ -377,7 +393,7 @@ jobs:
           cat > "$NOTES_FILE" << EOF
           # IndigOS ${TAG} for Anbernic RG34XXSP (Pre-Release / Testing)
 
-          Minimal, fast-booting custom Linux OS built from scratch for the **Anbernic RG34XXSP** (Allwinner H700, 3.4" 720×480 3:2 IPS clamshell, Mali-G31 MP2), featuring **U-Boot 2026.01**, **Linux 7.3.5**, **LLVM-free Mesa Panfrost 26.0.1**, **RetroArch 1.22.2** with 6 synced neon Ozone themes, **18 pre-tuned libretro cores**, full graphical \`/dev/fb0\` launcher UI, optional **PortMaster Edition**, clamshell Hall-sensor sleep/wake, external \`PCF8563\` RTC support, and **automatic v1 / v2 LCD panel detection**.
+          Minimal, ~3-second-booting custom Linux OS built from scratch for the **Anbernic RG34XXSP** (Allwinner H700, 3.4" 720×480 3:2 IPS clamshell, Mali-G31 MP2), featuring **U-Boot 2026.01**, **Linux 7.3.5**, **LLVM-free Mesa Panfrost 26.0.1**, **RetroArch 1.22.2** with 6 synced neon Ozone themes, **18 pre-tuned libretro cores**, full graphical \`/dev/fb0\` launcher UI, dual-SD (\`TF1 + TF2\`) support, on-device Wi-Fi scanner & keyboard, 4-layer low-battery alerts, optional **PortMaster Edition**, clamshell Hall-sensor sleep/wake, external \`PCF8563\` RTC support, and **automatic v1 / v2 LCD panel detection**.
 
           > [!CAUTION]
           > **Untested Pre-Release Build — Test Strictly on Your Own Responsibility:**
@@ -385,7 +401,7 @@ jobs:
 
           ## AI Disclaimer (What Was Done With AI Assistance)
           - **Upstream IndigOS ([drugarius/IndigOS](https://github.com/drugarius/IndigOS)):** Originally created as an AI-assisted learning project for the Anbernic RG35XX Pro (Buildroot packaging, custom C launcher/daemon/splash tools, graphical UI, PortMaster hooks, device tuning, and bug fixes).
-          - **Anbernic RG34XXSP Port (this repository & release):** Ported and adapted for the RG34XXSP with AI coding assistance, including dual \`LPDDR4\`/\`LPDDR3\` U-Boot configs, \`PI14\`/\`PE6\` v1/v2 panel auto-detection, \`panel-mipi-dpi-spi\` Linux 7.3.5 kernel integration, clamshell Hall lid sleep/wake, external \`PCF8563\` RTC sync, 720×480 UI/minigame centering, RG34XXSP PortMaster hooks (\`0x1209/0x3400\`), and the upstream v2.0/v2.1 sync.
+          - **Anbernic RG34XXSP Port (this repository & release):** Ported and adapted for the RG34XXSP with AI coding assistance, including dual \`LPDDR4\`/\`LPDDR3\` U-Boot configs, \`PI14\`/\`PE6\` v1/v2 panel auto-detection, \`panel-mipi-dpi-spi\` Linux 7.3.5 kernel integration, clamshell Hall lid sleep/wake, external \`PCF8563\` RTC sync, 720×480 UI/OSK/minigame centering, RG34XXSP \`red:status\` low-battery LED support, RG34XXSP PortMaster hooks (\`0x1209/0x3400\`), and the upstream v2.0–v2.2 sync.
 
           ---
 
@@ -411,12 +427,13 @@ jobs:
 
           ---
 
-          ## What's New in IndigOS ${TAG} (Synced With Upstream v2.0 & v2.1)
-          - **Full Graphical \`/dev/fb0\` Launcher UI (\`fb_ui.h\` + \`stb_truetype.h\`):** Dynamically rendered at 720×480 with 6 synced neon RetroArch Ozone themes (\`0004-ozone-indigos-themes.patch\`), live Text Size (\`Compact\`/\`Standard\`/\`Large\`), 12h/24h clock, **Boot to Last Game** (hold \`B\` to skip), **Auto Save & Load State**, **Surprise Me!** (\`SELECT\`), **Lid Close Sleep** in Settings, and 5 hidden **IndigOS Games** centered for 720×480.
-          - **Dual Edition (Lite + PortMaster Edition):** PortMaster Edition adds the full \`aarch64\` PortMaster runtime, 1-click \`Install_PortMaster.sh\` inside \`Browse Games -> PortMaster & Ports\`, and RG34XXSP-adapted KMSDRM/GL4ES/controller hooks (\`0x1209/0x3400\`, SDL2 CRC16 GUID \`03002b03091200000034000001000000\`).
-          - **Hardware \`X\`/\`Y\` & Right Analog Stick Fixes:** Fixed upstream \`PA2=X\`/\`PA3=Y\` face-button pin swap in DTS and merged the v2.1 dual-range/right-stick calibration fix in \`rg34xx-pad\`.
-          - **LLVM-Free Mesa Panfrost (~62 MB Smaller):** Built with \`-Dllvm=disabled\` in \`external.mk\` and stripped unused target \`libLLVM*.so*\` in \`post-build.sh\`.
-          - **System Polish:** Clean \`/etc/os-release\` (\`IndigOS 2.1\`), \`/dev/mmcblk0p2\` in \`/etc/fstab\`, and \`rw\` rootfs mount in \`extlinux.conf\` & \`boot.cmd\`.
+          ## What's New in IndigOS ${TAG} (Synced With Upstream v2.2)
+          - **~3-Second Fast Boot (Clean-Shutdown Smart Mount):** Leaves \`/etc/indigos-clean\` on clean shutdown/reboot to skip slow full-disk \`fsck.fat\` scans on subsequent boots while initializing \`zram0\`, ALSA audio, and logs in the background (unclean shutdowns still auto-repair safely).
+          - **Full Dual-SD (\`TF1 + TF2\`) Support & Graphical SD Card Transfer:** Auto-mounts any FAT32/exFAT card in TF2 at \`/roms2\`, merges TF1 + TF2 games with green \`SD2\` badges (plus 1-level subfolder scanning), auto-mirrors Save Backups to \`/roms2/backups/\`, and includes graphical \`SD Card Transfer (TF1 <-> TF2)\` with automatic pure-C RetroArch playlist/Favorites/History relinking.
+          - **On-Device Wi-Fi Scanner & 720×480 On-Screen Keyboard:** Scan nearby networks (\`iw\`), enter passwords right on the handheld with a 3-page theme-matched OSK, and watch live \`[1/4]\` → \`[4/4]\` connection progress — Wi-Fi radio stays 100% off whenever not in use.
+          - **4-Layer Low-Battery Alerts & Auto-Save Shutdown:** In-game RetroArch toasts (\`≤15%\`, \`≤10%\`, \`≤5%\`), hardware LED warning/urgent blink (\`green:power\` + RG34XXSP \`red:status\`), red \`LOW XX%\` launcher pill, and safe auto-save poweroff at \`≤3%\`.
+          - **Built-In Hardware RAM Health Test & Organized Settings:** 1-click physical RAM bit-flip scanner in \`Settings -> System -> Hardware RAM Test\`, \`Browse Games\` at Home Row 0, categorized Settings (\`System\` incl. **Lid Close Sleep**, \`Customization\`, \`Game Options\`, \`Wi-Fi & SSH/SFTP\`).
+          - **Crackle-Free PortMaster Audio & License:** Tuned \`/etc/openal/alsoft.conf\` baked into PortMaster Edition; updated to upstream's **CC BY-NC-SA 4.0** non-commercial license (\`Copyright (c) 2026 drugarius\`).
 
           See **[CHANGELOG.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/CHANGELOG.md)** and **[TECHNICAL.md](https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/TECHNICAL.md)** for full details.
 
@@ -425,7 +442,7 @@ jobs:
           ## Flashing Instructions
           1. Download the \`.img.gz\` matching your unit's RAM type and desired edition, and verify its checksum against \`SHA256SUMS.txt\`.
           2. Flash it to a microSD card (TF1) with BalenaEtcher, Raspberry Pi Imager, Rufus, or \`gzip -dc <image>.img.gz | sudo dd of=/dev/sdX bs=4M status=progress conv=fsync\`.
-          3. **Expand Partition 3 (\`ROMS\`, FAT32)** from its 64 MB shipping size to fill the rest of your SD card before copying ROMs *(or use a second FAT32 microSD in TF2)*.
+          3. **Expand Partition 3 (\`ROMS\`, FAT32)** from its 64 MB shipping size to fill the rest of your SD card before copying ROMs *(or pop any FAT32/exFAT microSD into TF2 for automatic \`/roms2\` mounting)*.
           4. Boot once to auto-create the ROM/BIOS/save folders on \`ROMS\`. Default SSH/root password: \`rg34xx\`.
           EOF
 
@@ -457,7 +474,7 @@ jobs:
               --target "$GITHUB_SHA" \
               --title "$TITLE" \
               --notes-file "$NOTES_FILE" \
-              "${EXTRA_FLAGS[@]}" \
+              ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
               "${REL}/${F_L4_LITE}" \
               "${REL}/${F_L4_PM}" \
               "${REL}/${F_L3_LITE}" \
