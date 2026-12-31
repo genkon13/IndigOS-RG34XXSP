@@ -145,14 +145,17 @@ jobs:
                    "$OUT"/build/host-binutils-* \
                    "$OUT"/build/host-llvm-21* \
                    "$OUT"/build/host-clang-21* \
+                   "$OUT"/build/host-libclc-* \
                    "$OUT"/build/host-mesa3d-* \
-                   "$OUT"/build/host-spirv-*; do
+                   "$OUT"/build/host-spirv-* \
+                   "$OUT"/build/host-cmake-* \
+                   "$OUT"/build/host-python3-*; do
             if [ -d "$d" ] && [ -f "$d/.stamp_host_installed" ]; then
               find "$d" -mindepth 1 -maxdepth 1 ! -name '.stamp_*' -exec rm -rf {} +
             fi
           done
 
-          du -sh "$OUT" "$OUT/host" "$OUT/staging" "$OUT/build"
+          du -sh "$OUT" "$OUT/host" "$OUT/build" || true
           tar -C "$BUILD_ROOT" -I 'zstd -T0 -3' -cpf "${BUILD_ROOT}/br-stage1-output.tar.zst" output
           ls -lh "${BUILD_ROOT}/br-stage1-output.tar.zst"
 
@@ -457,7 +460,7 @@ jobs:
               --target "$GITHUB_SHA" \
               --title "$TITLE" \
               --notes-file "$NOTES_FILE" \
-              "${EXTRA_FLAGS[@]}" \
+              ${EXTRA_FLAGS[@]+"${EXTRA_FLAGS[@]}"} \
               "${REL}/${F_L4_LITE}" \
               "${REL}/${F_L4_PM}" \
               "${REL}/${F_L3_LITE}" \
